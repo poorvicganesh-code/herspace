@@ -1,42 +1,69 @@
 import { useState, useEffect } from "react";
+import { apiRequest } from "../services/api";
 
 function Tasks() {
   const [task, setTask] = useState("");
-
-  const [tasks, setTasks] = useState(() => {
-    return JSON.parse(localStorage.getItem("tasks")) || [];
-  });
+  const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    localStorage.setItem("tasks", JSON.stringify(tasks));
-    window.dispatchEvent(new Event("localStorageUpdated"));
-  }, [tasks]);
+    async function fetchTasks() {
+      try {
+        const data = await apiRequest("/data/tasks");
+        setTasks(data);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
 
-  function addTask() {
+    fetchTasks();
+  }, []);
+
+  async function addTask() {
     if (task.trim() === "") return;
 
-    const newTask = {
-      id: Date.now(),
-      title: task,
-      completed: false
-    };
+    try {
+      const newTask = await apiRequest("/data/tasks", {
+        method: "POST",
+        body: JSON.stringify({ title: task }),
+      });
 
-    setTasks([...tasks, newTask]);
-    setTask("");
+      setTasks((prev) => [...prev, newTask]);
+      setTask("");
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
-  function toggleTask(id) {
-    setTasks(
-      tasks.map((item) =>
-        item.id === id
-          ? { ...item, completed: !item.completed }
-          : item
-      )
-    );
+  async function toggleTask(id, completed) {
+    try {
+      const updatedTask = await apiRequest(`/data/tasks/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({ completed: !completed }),
+      });
+
+      setTasks((prev) =>
+        prev.map((item) => (item.id === id ? updatedTask : item))
+      );
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
-  function deleteTask(id) {
-    setTasks(tasks.filter((item) => item.id !== id));
+  async function deleteTask(id) {
+    try {
+      await apiRequest(`/data/tasks/${id}`, {
+        method: "DELETE",
+      });
+
+      setTasks((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   return (
@@ -54,32 +81,38 @@ function Tasks() {
 
         <button onClick={addTask}>Add Task</button>
       </div>
+
+      {error && <p className="auth-message">{error}</p>}
+
       <div className="task-list">
-  {tasks.length === 0 ? (
-    <p className="empty-message">No tasks yet. Add your first task!</p>
-  ) : (
-    tasks.map((item) => (
-      <div className="task-item" key={item.id}>
-        <label>
-          <input
-            type="checkbox"
-            checked={item.completed}
-            onChange={() => toggleTask(item.id)}
-          />
+        {loading ? (
+          <p>Loading tasks...</p>
+        ) : tasks.length === 0 ? (
+          <p className="empty-message">
+            No tasks yet. Add your first task!
+          </p>
+        ) : (
+          tasks.map((item) => (
+            <div className="task-item" key={item.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={item.completed}
+                  onChange={() => toggleTask(item.id, item.completed)}
+                />
 
-          <span className={item.completed ? "completed" : ""}>
-            {item.title}
-          </span>
-        </label>
+                <span className={item.completed ? "completed" : ""}>
+                  {item.title}
+                </span>
+              </label>
 
-        <button onClick={() => deleteTask(item.id)}>
-          Delete
-        </button>
+              <button onClick={() => deleteTask(item.id)}>Delete</button>
+            </div>
+          ))
+        )}
       </div>
-    ))
-  )}
-</div>
     </div>
   );
 }
+
 export default Tasks;
